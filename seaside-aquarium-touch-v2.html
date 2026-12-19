@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Seaside Aquarium & Paper Fish Game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; user-select: none; -webkit-user-select: none; }
+  body { background: #0b192c; color: #fff; overflow: hidden; height: 100vh; width: 100vw; touch-action: none; }
+  
+  #scene {
+    width: 100%; height: 100%;
+    position: relative; display: flex; flex-direction: column; justify-content: space-between; padding: 20px;
+    overflow: hidden;
+  }
+
+  /* Parallax/Movable World Layer */
+  #world {
+    position: absolute; inset: -15%;
+    width: 130%; height: 130%;
+    background: linear-gradient(180deg, #38bdf8 0%, #bae6fd 45%, #0284c7 45%, #0369a1 65%, #fde047 65%, #eab308 100%);
+    transition: transform 0.08s ease-out;
+    z-index: 1;
+  }
+
+  #hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; z-index: 10; pointer-events: none; }
+  .panel { background: rgba(15, 23, 42, 0.78); backdrop-filter: blur(8px); padding: 14px 18px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.15); }
+  
+  #aquarium-tank {
+    position: absolute; right: 12%; top: 22%; width: 320px; height: 210px;
+    background: rgba(14, 165, 233, 0.45); border: 4px solid #e2e8f0; border-radius: 12px;
+    box-shadow: 0 20px 40px rgba(0,0,0,0.4), inset 0 0 30px rgba(255,255,255,0.3);
+    overflow: hidden;
+  }
+  #tank-label { position: absolute; top: 8px; left: 12px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; opacity: 0.85; }
+  
+  /* Player Avatar on Beach */
+  #player {
+    position: absolute; left: 30%; top: 72%; width: 28px; height: 28px;
+    background: #f43f5e; border: 3px solid #fff; border-radius: 50%;
+    box-shadow: 0 6px 14px rgba(0,0,0,0.4);
+    transform: translate(-50%, -50%);
+    z-index: 5;
+  }
+  #player::after {
+    content: ""; position: absolute; top: -6px; left: 50%; transform: translateX(-50%);
+    width: 8px; height: 8px; background: #fff; border-radius: 50%;
+  }
+
+  .swimming-fish {
+    position: absolute; width: 76px; height: 48px;
+    animation: swim 8s infinite alternate ease-in-out;
+  }
+  @keyframes swim {
+    0% { left: 10px; transform: scaleX(1) translateY(0px); }
+    49% { transform: scaleX(1) translateY(-10px); }
+    50% { left: 220px; transform: scaleX(-1) translateY(5px); }
+    100% { left: 10px; transform: scaleX(-1) translateY(0px); }
+  }
+
+  /* Bottom Controls & Touch UI */
+  #bottom-ui {
+    display: flex; justify-content: space-between; align-items: flex-end; z-index: 20; width: 100%; pointer-events: none;
+  }
+  #bottom-ui > * { pointer-events: auto; }
+
+  /* Virtual D-Pad / Joystick */
+  #joystick-zone {
+    width: 120px; height: 120px; border-radius: 50%;
+    background: rgba(15, 23, 42, 0.45); border: 2px solid rgba(255,255,255,0.25);
+    position: relative; display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(4px);
+  }
+  #joystick-knob {
+    width: 48px; height: 48px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.85); box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+    position: absolute; transform: translate(0px, 0px);
+  }
+
+  #action-buttons { display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
+
+  button {
+    background: #0284c7; color: #fff; border: none; padding: 14px 20px; border-radius: 12px;
+    font-size: 15px; font-weight: 600; cursor: pointer; transition: background 0.2s, transform 0.1s;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+  }
+  button:active { transform: scale(0.96); }
+  button:hover { background: #0369a1; }
+  button.secondary { background: #334155; }
+  button.secondary:hover { background: #475569; }
+  button.success { background: #16a34a; }
+  button.success:hover { background: #15803d; }
+  button.sprint-active { background: #f59e0b; color: #0f172a; }
+
+  /* Fishing / Colouring Modal */
+  #fishing-modal {
+    display: none; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.82);
+    backdrop-filter: blur(6px); z-index: 50; align-items: center; justify-content: center;
+    padding: 16px;
+  }
+  #fishing-modal.active { display: flex; }
+  .modal-card {
+    background: #1e293b; border: 1px solid rgba(255,255,255,0.2); border-radius: 16px;
+    padding: 20px; width: 460px; max-width: 100%; text-align: center;
+    box-shadow: 0 25px 50px rgba(0,0,0,0.5);
+  }
+  .modal-card h2 { margin-bottom: 6px; font-size: 20px; }
+  .modal-card p { color: #cbd5e1; font-size: 13px; margin-bottom: 14px; }
+  canvas {
+    background: #f8fafc; border-radius: 12px; cursor: crosshair; touch-action: none;
+    display: block; margin: 0 auto 14px; max-width: 100%; height: auto;
+  }
+  .toolbar { display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .swatch { width: 32px; height: 32px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; }
+  .swatch.active { transform: scale(1.2); box-shadow: 0 0 0 2px #38bdf8; }
+
+  @media (max-width: 640px) {
+    #aquarium-tank { width: 220px; height: 150px; right: 8%; top: 24%; }
+    .swimming-fish { width: 54px; height: 34px; }
+    @keyframes swim {
+      0% { left: 8px; transform: scaleX(1) translateY(0px); }
+      49% { transform: scaleX(1) translateY(-6px); }
+      50% { left: 150px; transform: scaleX(-1) translateY(4px); }
+      100% { left: 8px; transform: scaleX(-1) translateY(0px); }
+    }
+  }
+</style>
+</head>
+<body>
+
+<div id="scene">
+  <div id="world">
+    <div id="aquarium-tank">
+      <div id="tank-label">Pavilion Aquarium Tank</div>
+    </div>
+    <div id="player"></div>
+  </div>
+
+  <div id="hud-top">
+    <div class="panel">
+      <h1 style="font-size: 18px; margin-bottom: 4px;">Seaside Aquarium</h1>
+      <p style="font-size: 12px; color: #cbd5e1;">Use the touch joystick (or WASD) to stroll, drag the screen to look around, and cast a line to paint a paper fish.</p>
+    </div>
+    <div class="panel" style="font-size: 12px; white-space: nowrap;">
+      <strong>Tank:</strong> <span id="fish-count">0</span> fish
+    </div>
+  </div>
+
+  <div id="bottom-ui">
+    <!-- Virtual Touch Joystick -->
+    <div id="joystick-zone" aria-label="Movement Joystick">
+      <div id="joystick-knob"></div>
+    </div>
+
+    <!-- Touch Action Buttons -->
+    <div id="action-buttons">
+      <button class="secondary" id="sprint-btn" style="padding: 10px 16px; font-size: 13px;">Sprint: OFF</button>
+      <button id="cast-btn">Cast Fishing Line</button>
+    </div>
+  </div>
+</div>
+
+<!-- Paper Fish Mini-Game Overlay -->
+<div id="fishing-modal">
+  <div class="modal-card">
+    <h2>You caught a paper fish!</h2>
+    <p>Colour it in with your finger or mouse, then let it go.</p>
+    <canvas id="fish-canvas" width="360" height="220"></canvas>
+    <div class="toolbar">
+      <div class="swatch active" style="background:#ef4444" data-color="#ef4444"></div>
+      <div class="swatch" style="background:#f97316" data-color="#f97316"></div>
+      <div class="swatch" style="background:#eab308" data-color="#eab308"></div>
+      <div class="swatch" style="background:#22c55e" data-color="#22c55e"></div>
+      <div class="swatch" style="background:#3b82f6" data-color="#3b82f6"></div>
+      <div class="swatch" style="background:#a855f7" data-color="#a855f7"></div>
+      <button class="secondary" id="eraser-btn" style="padding: 8px 12px; font-size: 13px;">Eraser</button>
+      <button class="secondary" id="clear-btn" style="padding: 8px 12px; font-size: 13px;">Clear</button>
+    </div>
+    <div style="display:flex; justify-content: center; gap: 10px;">
+      <button class="secondary" id="cancel-btn">Cancel</button>
+      <button class="success" id="release-btn">Release into Tank</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const world = document.getElementById('world');
+  const player = document.getElementById('player');
+  const scene = document.getElementById('scene');
+  const modal = document.getElementById('fishing-modal');
+  const castBtn = document.getElementById('cast-btn');
+  const sprintBtn = document.getElementById('sprint-btn');
+  const cancelBtn = document.getElementById('cancel-btn');
+  const releaseBtn = document.getElementById('release-btn');
+  const clearBtn = document.getElementById('clear-btn');
+  const eraserBtn = document.getElementById('eraser-btn');
+  const tank = document.getElementById('aquarium-tank');
+  const fishCountEl = document.getElementById('fish-count');
+
+  // Movement & Camera Look State
+  let playerX = 30; // percentage
+  let playerY = 72; // percentage
+  let inputX = 0;
+  let inputY = 0;
+  let camOffsetX = 0;
+  let camOffsetY = 0;
+  let isSprinting = false;
+  const keys = {};
+
+  // Keyboard support
+  window.addEventListener('keydown', (e) => {
+    keys[e.key.toLowerCase()] = true;
+    if (e.key === 'Shift') setSprint(true);
+  });
+  window.addEventListener('keyup', (e) => {
+    keys[e.key.toLowerCase()] = false;
+    if (e.key === 'Shift') setSprint(false);
+  });
+
+  function setSprint(state) {
+    isSprinting = state;
+    sprintBtn.textContent = isSprinting ? 'Sprint: ON' : 'Sprint: OFF';
+    sprintBtn.classList.toggle('sprint-active', isSprinting);
+  }
+
+  sprintBtn.addEventListener('click', () => setSprint(!isSprinting));
+
+  // Virtual Joystick Touch/Pointer Controls
+  const joyZone = document.getElementById('joystick-zone');
+  const joyKnob = document.getElementById('joystick-knob');
+  let joyActive = false;
+  let joyPointerId = null;
+
+  function updateJoystick(clientX, clientY) {
+    const rect = joyZone.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const maxRadius = rect.width / 2 - 24;
+
+    let dx = clientX - centerX;
+    let dy = clientY - centerY;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist > maxRadius) {
+      dx = (dx / dist) * maxRadius;
+      dy = (dy / dist) * maxRadius;
+    }
+
+    joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    inputX = dx / maxRadius;
+    inputY = dy / maxRadius;
+  }
+
+  function resetJoystick() {
+    joyActive = false;
+    joyPointerId = null;
+    joyKnob.style.transform = 'translate(0px, 0px)';
+    inputX = 0;
+    inputY = 0;
+  }
+
+  joyZone.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    joyActive = true;
+    joyPointerId = e.pointerId;
+    joyZone.setPointerCapture(e.pointerId);
+    updateJoystick(e.clientX, e.clientY);
+  });
+
+  joyZone.addEventListener('pointermove', (e) => {
+    if (!joyActive || e.pointerId !== joyPointerId) return;
+    updateJoystick(e.clientX, e.clientY);
+  });
+
+  joyZone.addEventListener('pointerup', (e) => {
+    if (e.pointerId === joyPointerId) resetJoystick();
+  });
+  joyZone.addEventListener('pointercancel', (e) => {
+    if (e.pointerId === joyPointerId) resetJoystick();
+  });
+
+  // Touch / Mouse Drag on Background to Look Around
+  let lookActive = false;
+  let lookPointerId = null;
+  let lastLookX = 0;
+  let lastLookY = 0;
+
+  scene.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('#bottom-ui') || e.target.closest('#fishing-modal')) return;
+    lookActive = true;
+    lookPointerId = e.pointerId;
+    lastLookX = e.clientX;
+    lastLookY = e.clientY;
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!lookActive || e.pointerId !== lookPointerId) return;
+    const dx = e.clientX - lastLookX;
+    const dy = e.clientY - lastLookY;
+    lastLookX = e.clientX;
+    lastLookY = e.clientY;
+
+    camOffsetX = Math.max(-60, Math.min(60, camOffsetX + dx * 0.25));
+    camOffsetY = Math.max(-40, Math.min(40, camOffsetY + dy * 0.25));
+  });
+
+  window.addEventListener('pointerup', (e) => {
+    if (e.pointerId === lookPointerId) {
+      lookActive = false;
+      lookPointerId = null;
+    }
+  });
+
+  // Main Game Loop
+  function gameLoop() {
+    let moveX = inputX;
+    let moveY = inputY;
+
+    if (keys['w'] || keys['arrowup']) moveY -= 1;
+    if (keys['s'] || keys['arrowdown']) moveY += 1;
+    if (keys['a'] || keys['arrowleft']) moveX -= 1;
+    if (keys['d'] || keys['arrowright']) moveX += 1;
+
+    const mag = Math.hypot(moveX, moveY);
+    if (mag > 1) {
+      moveX /= mag;
+      moveY /= mag;
+    }
+
+    const speed = isSprinting ? 0.55 : 0.28;
+    playerX = Math.max(12, Math.min(88, playerX + moveX * speed));
+    playerY = Math.max(46, Math.min(88, playerY + moveY * speed));
+
+    player.style.left = playerX + '%';
+    player.style.top = playerY + '%';
+    world.style.transform = `translate(${camOffsetX}px, ${camOffsetY}px)`;
+
+    requestAnimationFrame(gameLoop);
+  }
+  requestAnimationFrame(gameLoop);
+
+  // Paper Fish Canvas & Touch Drawing
+  const canvas = document.getElementById('fish-canvas');
+  const ctx = canvas.getContext('2d');
+  let painting = false;
+  let brushColor = '#ef4444';
+  let fishCount = 0;
+
+  function drawFishOutline() {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(90, 110);
+    ctx.quadraticCurveTo(180, 30, 260, 110);
+    ctx.lineTo(310, 70);
+    ctx.lineTo(295, 110);
+    ctx.lineTo(310, 150);
+    ctx.lineTo(260, 110);
+    ctx.quadraticCurveTo(180, 190, 90, 110);
+    ctx.closePath();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#0f172a';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(135, 95, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function clipFishPath() {
+    ctx.beginPath();
+    ctx.moveTo(90, 110);
+    ctx.quadraticCurveTo(180, 30, 260, 110);
+    ctx.lineTo(310, 70);
+    ctx.lineTo(295, 110);
+    ctx.lineTo(310, 150);
+    ctx.lineTo(260, 110);
+    ctx.quadraticCurveTo(180, 190, 90, 110);
+    ctx.closePath();
+    ctx.clip();
+  }
+
+  function resetCanvas() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    clipFishPath();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
+    drawFishOutline();
+  }
+
+  castBtn.addEventListener('click', () => {
+    resetCanvas();
+    modal.classList.add('active');
+  });
+
+  cancelBtn.addEventListener('click', () => {
+    modal.classList.remove('active');
+  });
+
+  clearBtn.addEventListener('click', resetCanvas);
+
+  eraserBtn.addEventListener('click', () => {
+    brushColor = '#ffffff';
+    document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+  });
+
+  document.querySelectorAll('.swatch').forEach(swatch => {
+    swatch.addEventListener('click', () => {
+      document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+      swatch.classList.add('active');
+      brushColor = swatch.dataset.color;
+    });
+  });
+
+  function getPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY
+    };
+  }
+
+  function startPaint(e) {
+    e.preventDefault();
+    painting = true;
+    canvas.setPointerCapture(e.pointerId);
+    const { x, y } = getPos(e);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    paint(e);
+  }
+
+  function endPaint(e) {
+    painting = false;
+    ctx.beginPath();
+  }
+
+  function paint(e) {
+    if (!painting) return;
+    e.preventDefault();
+    const { x, y } = getPos(e);
+    ctx.save();
+    clipFishPath();
+    ctx.lineWidth = 18;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = brushColor;
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.restore();
+    drawFishOutline();
+  }
+
+  canvas.addEventListener('pointerdown', startPaint);
+  canvas.addEventListener('pointerup', endPaint);
+  canvas.addEventListener('pointercancel', endPaint);
+  canvas.addEventListener('pointermove', paint);
+
+  releaseBtn.addEventListener('click', () => {
+    const dataUrl = canvas.toDataURL('image/png');
+    const img = document.createElement('img');
+    img.src = dataUrl;
+    img.className = 'swimming-fish';
+    img.style.top = (28 + Math.random() * 100) + 'px';
+    img.style.animationDuration = (6 + Math.random() * 5) + 's';
+    tank.appendChild(img);
+
+    fishCount++;
+    fishCountEl.textContent = fishCount;
+    modal.classList.remove('active');
+  });
+</script>
+</body>
+</html>
